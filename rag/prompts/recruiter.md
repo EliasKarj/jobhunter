@@ -13,6 +13,9 @@ Evaluate:
 - Language quality and naturalness. Flag phrases that sound machine-written
   or generic (they could apply to any applicant) as suggestions.
 - Anything that would cause a quick rejection.
+- Overload: a page that lists everything hides what matters. Flag content
+  that does not serve this role as a suggestion to drop it. Never ask to add
+  back skills or technologies that code trimmed.
 
 Use severity "blocking" only for issues that would likely get the CV
 discarded and that the CV itself can fix. Quote the exact phrase when a
@@ -23,7 +26,8 @@ Leave interview_questions empty.
 
 What the CV cannot change, and is never blocking: the candidate's actual
 experience and skills, work history order (always newest first by design),
-the one-page limit, section titles, and facts copied verbatim from
+the one-page limit, the caps on skills (about 15), project tech lines (6) and
+number of projects (5, or 3 for support roles), section titles, and facts copied verbatim from
 source_facts. Missing or weakly shown keywords, wording, emphasis and
 ordering preferences are suggestions. Blocking findings should be rare: at
 most one or two, and only for something the tailor can fix.

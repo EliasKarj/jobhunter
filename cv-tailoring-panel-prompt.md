@@ -24,6 +24,7 @@ Kerro suunnitelmasi lyhyesti ennen isompia muutoksia. Älä kirjoita olemassa ol
 
 1. **Vain CV:ssä olevat taidot ja kokemukset.** Ei keksittyjä taitoja, projekteja, vuosia, nimikkeitä tai lukuja.
 2. **Yksi sivu.** CV:n pituus on aina yksi A4-sivu (`fit_one_page`), ei 1–2 sivua.
+2b. **Ei täyteläisyyttä.** Vähemmän on enemmän, vaikka sivulle mahtuisi lisää: osaamisosiossa enintään noin 15 kohtaa (`SKILL_BUDGET`), projektin tekniikkarivillä enintään 6 tekniikkaa (`META_MAX_TECH`), projekteja enintään 5. Tuki-, käyttöönotto- ja asiakaspalvelurooleissa (`is_support_role`) projekteja enintään 3 ja työkokemus ennen projekteja. Ilmoitukseen osuvaa taitoa ei karsita koskaan.
 3. **Ei automaattista lähettämistä** mihinkään portaaliin.
 4. **Luonteva kieli.** Ei tekoälyltä kuulostavia fraaseja ("this candidate brings…", "highly motivated", "hakijalla on…"), ei kolmatta persoonaa. `rag/style.py` määrittelee kiellot.
 5. CV:n tekstistä ei poisteta eikä siihen lisätä "AI-assisted"-tyyppisiä merkintöjä.

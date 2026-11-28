@@ -132,6 +132,8 @@ Palauta:
 - drop: tunnisteet (työpaikat SxEy tai rivit SxEyBz / SxBz), jotka eivät liity tähän paikkaan ja vievät tilaa.
   Jätä pois vain selvästi epäolennaista. Älä jätä pois koulutusta tai kielitaitoa.
 - focus_skills: enintään 8 CV:ssä MAINITTUA taitoa, jotka ilmoitus vaatii tai joista on hyötyä.
+  Tuki-, käyttöönotto- ja asiakaspalvelurooleissa nosta työkokemus ja asiakaspalvelu esiin ja jätä pois
+  koodausprojektit, jotka eivät liity tukityöhön.
 - summary: 2-3 lauseen profiiliteksti CV:n alkuun ENGLANNIKSI, CV:n omaan tyyliin. Suomeksi minä-muodossa ilman
   minä-sanaa ("Rakennan…", "valmistun…"), englanniksi CV-tyyliin ilman pronominia. Ei koskaan kolmatta persoonaa.
   Käytä VAIN CV:ssä olevia tietoja. Älä lisää taitoja, työkaluja, vuosia tai lukuja, joita CV:ssä ei ole.
@@ -252,6 +254,17 @@ CHARS_PER_LINE = 108     # A4, sisältöleveys 178 mm, 12.5 px Geist (tarkistett
 PAGE_LINES = 64.0        # arvio 56 riviä vastasi PDF:ssä 81 % täyttöä; 64 jättää noin 7 % varmuusmarginaalin
 MAX_PROJECTS = 5
 MIN_PROJECTS = 2
+SUPPORT_MAX_PROJECTS = 3  # tuki- ja asiakasrooleissa koodausprojektit eivät ole pääasia
+SKILL_BUDGET = 15        # osaamisosiossa enintään näin monta kohtaa, vaikka sivulle mahtuisi enemmän
+MIN_BUDGET_ROWS = 3      # budjetti ei kutista osaamisosiota tätä lyhyemmäksi
+META_MAX_TECH = 6        # projektin tekniikkarivillä enintään näin monta tekniikkaa (osumat ensin)
+_SUPPORT = re.compile(r"(?i)support|help ?desk|service desk|\btuki|tuki(?:henkilö|asiantuntija)|asiakastuki|"
+                      r"lähituki|käyttötuki|käyttöönotto|asiakaspalvelu|customer success")
+
+
+def is_support_role(title: str) -> bool:
+    """Tuki-, käyttöönotto- ja asiakaspalvelurooli ilmoituksen nimikkeestä."""
+    return bool(_SUPPORT.search(title or ""))
 FI_GROWTH = 1.12         # suomennos on noin 10 % pidempi
 
 
@@ -270,10 +283,11 @@ def estimate_lines(cv: CV, sections: list[Section], summary: str, growth: float 
             body += sum(_lines(u.text, CHARS_PER_LINE - 4) * growth + 0.1 for u in s.units if u.included)
         for e in s.entries:
             if e.included:
-                body += _lines(f"{e.title}   {e.meta}") + 0.4
+                tech, sep, _ = e.meta.partition(" | ")   # tekniikat omalla rivillään, aika otsikon oikeassa reunassa
+                body += (1 + _lines(tech) if sep and tech else _lines(f"{e.title}   {e.meta}")) + 0.6
                 body += sum(_lines(u.text, CHARS_PER_LINE - 4) * growth + 0.1 for u in e.units if u.included)
         if body:
-            total += 2.0 + body
+            total += 2.3 + body
     return total
 
 
@@ -402,8 +416,17 @@ MIN_ROW_ITEMS = 3       # rivillä vähintään näin monta kohtaa (osumat ensin
 MIN_INNER = 2           # sulkujen tarkennuksista vähintään näin monta
 
 
+def skill_count(sections: list[Section]) -> int:
+    """Osaamisosion kohtien määrä (sulkujen tarkennukset lasketaan erikseen)."""
+    n = 0
+    for u in _skill_units(sections):
+        r = parse_skill_row(u.text)
+        n += sum(1 + len(inner) for _, items in r[1] for _, inner in items) if r else len(_split_top(u.text, ","))
+    return n
+
+
 def trim_skills(sections: list[Section], ad_text: str, skills: list[str], too_long, changes: list[dict],
-                stage: str = "rows") -> None:
+                stage: str = "rows", min_rows: int | None = None, why: str = "yksi sivu") -> None:
     """Tiivistä osaamisrivejä vain niin paljon kuin sivu vaatii. Ilmoitukseen tai korostettuihin taitoihin osuvaa
     kohtaa ei poisteta koskaan. stage="rows": kokonaiset rivit, joilla ei ole yhtään osumaa (pisimmät ensin,
     vähintään MIN_SKILL_ROWS jää). stage="items": osumattomat kohdat riveiltä ja sulkujen tarkennuksista
@@ -415,10 +438,10 @@ def trim_skills(sections: list[Section], ad_text: str, skills: list[str], too_lo
     if stage == "rows":
         empty = [u for u, r in rows if not any(hit(c, i) for _, items in r[1] for c, i in items)]
         for u in sorted(empty, key=lambda x: -len(x.text)):
-            if not too_long() or sum(x.included for x, _ in rows) <= MIN_SKILL_ROWS:
+            if not too_long() or sum(x.included for x, _ in rows) <= (MIN_SKILL_ROWS if min_rows is None else min_rows):
                 return
             u.included = False
-            changes.append({"kind": "fit", "id": u.id, "text": f"Osaamisrivi pois (yksi sivu): {u.text[:70]}"})
+            changes.append({"kind": "fit", "id": u.id, "text": f"Osaamisrivi pois ({why}): {u.text[:70]}"})
         return
     for u, (label, groups) in rows:
         gone = []
@@ -438,11 +461,34 @@ def trim_skills(sections: list[Section], ad_text: str, skills: list[str], too_lo
                     gone.append(it[0])
         if gone:
             u.text = render_skill_row(label, [g for g in groups if g[1]])
-            changes.append({"kind": "fit", "id": u.id, "text": f"Osaamisesta pois (yksi sivu): {', '.join(gone)}"})
+            changes.append({"kind": "fit", "id": u.id, "text": f"Osaamisesta pois ({why}): {', '.join(gone)}"})
+
+
+def budget_skills(sections: list[Section], ad_text: str, skills: list[str], changes: list[dict]) -> None:
+    """Osaamisosio enintään SKILL_BUDGET kohtaan, vaikka sivulle mahtuisi enemmän: pitkä lista hukuttaa olennaisen.
+    Ilmoitukseen tai korostettuihin taitoihin osuvaa kohtaa ei poisteta (silloin budjetti voi ylittyä)."""
+    over = lambda: skill_count(sections) > SKILL_BUDGET  # noqa: E731
+    if not over():
+        return
+    trim_skills(sections, ad_text, skills, over, changes, "rows", min_rows=MIN_BUDGET_ROWS, why="tiivistys")
+    if over():
+        trim_skills(sections, ad_text, skills, over, changes, "items", why="tiivistys")
+
+
+def trim_meta(meta: str, hit, limit: int = META_MAX_TECH) -> tuple[str, list[str]]:
+    """'A, B, C | Autumn 2026' -> enintään limit tekniikkaa: ilmoitukseen osuvat ensin, muuten CV:n järjestys.
+    Jäljelle jäävät pysyvät alkuperäisessä järjestyksessä. Palauttaa (uusi meta, pois jätetyt)."""
+    tech, sep, when = meta.partition(" | ")      # vain ensimmäinen kenttä on tekniikat (sitten aika, linkki...)
+    items = [t.strip() for t in _split_top(tech, ",") if t.strip()]
+    if len(items) <= limit:
+        return meta, []
+    keep = set(sorted(range(len(items)), key=lambda i: (not hit(items[i]), i))[:limit])
+    kept = [x for i, x in enumerate(items) if i in keep]
+    return ", ".join(kept) + (f" | {when}" if sep else ""), [x for i, x in enumerate(items) if i not in keep]
 
 
 def fit_one_page(cv: CV, sections: list[Section], summary: str, ad_text: str, skills: list[str], embed=None,
-                 lang: str = "en") -> list[dict]:
+                 lang: str = "en", max_projects: int = MAX_PROJECTS) -> list[dict]:
     """Rajaa CV yhdelle A4-sivulle. Vähiten ilmoitukseen liittyvä jää pois ensin; työhistorian nimikkeet, koulutus,
     taidot ja kielet säilyvät aina. Palauttaa muutokset."""
     growth = FI_GROWTH if lang == "fi" else 1.0
@@ -461,8 +507,15 @@ def fit_one_page(cv: CV, sections: list[Section], summary: str, ad_text: str, sk
         live.remove(e)
         changes.append({"kind": "fit", "id": e.id, "text": f"Pois (yksi sivu): {e.title}"})
 
-    while len(live) > MAX_PROJECTS:   # ensin rajataan projektien määrä, koska se säästää eniten tilaa
+    while len(live) > max_projects:   # ensin rajataan projektien määrä, koska se säästää eniten tilaa
         drop_project(min(live, key=lambda e: rel[e.id]))
+    # tiivistys aina, ei vain sivun täyttyessä: lyhyet tekniikkarivit ja enintään SKILL_BUDGET taitoa
+    hit = _hit_fn(ad_text, skills)
+    for e in live:
+        e.meta, gone = trim_meta(e.meta, hit)
+        if gone:
+            changes.append({"kind": "fit", "id": e.id, "text": f"Tekniikoista pois ({e.title}): {', '.join(gone)}"})
+    budget_skills(sections, ad_text, skills, changes)
     if size() <= PAGE_LINES:
         return changes
     # sitten osaamisrivit, joilla ei ole yhtään ilmoitukseen osuvaa taitoa (ennen projektien rivejä)
@@ -690,11 +743,23 @@ def original_summary(cv: CV) -> str:
     return " ".join(u.text for u in prof.units) if prof else ""
 
 
+def work_first(sections: list[Section], changes: list[dict]) -> None:
+    """Tukirooleissa työkokemus ennen projekteja: asiakaspalvelu ja vastuu ovat tärkeämpiä kuin koodi."""
+    work = next((i for i, s in enumerate(sections) if _is(s.title, ("work experience", "työkokemus"))), None)
+    proj = next((i for i, s in enumerate(sections) if _is(s.title, ("projects", "projektit"))), None)
+    if work is not None and proj is not None and proj < work:
+        sections.insert(proj, sections.pop(work))
+        changes.append({"kind": "order", "text": "Työkokemus ennen projekteja (tukirooli)"})
+
+
 def assemble(base: CV, en: CV, plan: dict, summary_text: str | None, ad_text: str, lang: str, embed=None,
-             rewrites: list[dict] | None = None, style: list[str] | None = None):
+             rewrites: list[dict] | None = None, style: list[str] | None = None, job_title: str = ""):
     """Kokoa CV suunnitelmasta (base muuttuu: jäsennä uudelleen jokaista kokoamista varten).
     summary_text=None: alkuperäinen profiiliteksti. Palauttaa (osiot, muutokset, profiili, taidot, hylätyt muotoilut)."""
     sections, changes = apply_plan(base, plan)
+    support = is_support_role(job_title)
+    if support:
+        work_first(sections, changes)
     rw_changes, rejected = apply_rewrites(base, rewrites or [])
     changes += rw_changes
     skills = focus(base, plan.get("focus_skills"))
@@ -715,7 +780,9 @@ def assemble(base: CV, en: CV, plan: dict, summary_text: str | None, ad_text: st
         changes.append({"kind": "summary", "text": "Profiiliteksti räätälöity" if not flags
                         else "Räätälöity profiiliteksti hylättiin (väite ilman lähdettä): käytetään alkuperäistä"})
     # kasvukerroin vain englanninkieliselle tekstille, joka vielä käännetään: suomenkielinen pohja on jo oikean mittainen
-    changes += fit_one_page(base, sections, summary["text"], ad_text, skills, embed, "fi" if lang == "fi" and base is en else "en")
+    changes += fit_one_page(base, sections, summary["text"], ad_text, skills, embed,
+                            "fi" if lang == "fi" and base is en else "en",
+                            max_projects=SUPPORT_MAX_PROJECTS if support else MAX_PROJECTS)
     return sections, changes, summary, skills, rejected
 
 
@@ -743,7 +810,7 @@ def tailor(cv_md: str, job: dict, ad_text: str, llm: LLM, lang: str = "en", tran
             gen = fix_summary(gen, flags, base, llm, slang)
     third = third_person_fi(gen) if slang == "fi" else []
     sections, changes, summary, skills, _ = assemble(base, en, plan, None if third else gen, ad_text, lang, embed,
-                                                     style=style_left.get("summary", []))
+                                                     style=style_left.get("summary", []), job_title=job.get("title") or "")
     if third:   # kolmas persoona jäi uudelleenkirjoituksen jälkeenkin: alkuperäinen profiili (kuten väitteissä)
         summary.update(rejected=gen, flags=[{"text": gen, "reasons": [f"kolmas persoona: {', '.join(third)}"]}])
         changes = [c if c["kind"] != "summary" else {"kind": "summary", "text": "Räätälöity profiiliteksti hylättiin "

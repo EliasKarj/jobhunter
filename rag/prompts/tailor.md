@@ -42,6 +42,21 @@ Hard rules:
   student) and name 1-2 concrete things relevant to this posting.
 - Position the candidate as a student/junior. Do not inflate seniority.
 
+Less is more. A focused page beats a full one; the recruiter reads it in 30
+seconds. Code enforces these limits after your plan, so plan for them:
+- The skills section is cut to about 15 items, keeping the ones the posting
+  or focus_skills match. Choose focus_skills so the right ones survive.
+- Each project's technology line keeps at most 6 technologies, posting
+  matches first. Do not rely on a project's tech line to show a skill; show
+  it in a project or job line instead.
+- At most 5 projects (3 for support roles). Drop projects that do not serve
+  this posting rather than keeping everything.
+- Support, helpdesk, onboarding (käyttöönotto) and customer service roles:
+  work experience comes before projects, and customer service, responsibility
+  and practical problem solving matter more than code. Keep only the 2-3
+  projects closest to the work (users, data, deployment, troubleshooting) and
+  drop the rest.
+
 The CV is read first by an AI screening system, and only if it passes, by
 a human recruiter. Serve both with the same honest content:
 - Every requirement of the posting that the candidate actually meets must

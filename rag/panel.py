@@ -256,7 +256,7 @@ class Panel:
         third += [f"text addressed to screening software: {g}" for g in screening.gaming(text or "")]
         sections, changes, summary, skills, rejected = ct.assemble(
             base, en, plan.model_dump(), None if third else text, self.ad, self.lang, self.embed,
-            rewrites=[r.model_dump() for r in plan.rewrites])
+            rewrites=[r.model_dump() for r in plan.rewrites], job_title=self.job.get("title") or "")
         rule: list[Finding] = []
         if third:   # kolmas persoona hylätään säännöllä kuten keksitty väite: CV:hen jää alkuperäinen profiili
             summary.update(rejected=text, flags=[{"text": text, "reasons": [r if r.startswith("text addressed") else f"third person: {r}" for r in third]}])

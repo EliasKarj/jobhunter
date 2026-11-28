@@ -46,6 +46,36 @@ function highlight(text: string, focus: string[]): ReactNode {
   return text.split(re).map((p, i) => (i % 2 ? <span key={i} className="cv-focus">{p}</span> : p));
 }
 
+/** Jaa ylätason pilkuista (ei sulkujen sisältä). */
+function splitTop(text: string, sep = ","): string[] {
+  const out: string[] = []; let depth = 0, cur = "";
+  for (const ch of text) {
+    depth += ch === "(" ? 1 : ch === ")" ? -1 : 0;
+    if (ch === sep && depth === 0) { out.push(cur.trim()); cur = ""; } else cur += ch;
+  }
+  return [...out, cur.trim()].filter(Boolean);
+}
+const YEAR = /\b(19|20)\d{2}\b/;
+/** Kohdan meta 'A, B | Autumn 2026 | github.com/x' -> tekniikkarivi ('A · B · github.com/x') ja aika oikeaan reunaan.
+ *  Pelkkä aika ('07/2020 – 12/2020') menee oikeaan reunaan, pelkät tekniikat omalle rivilleen. */
+function splitMeta(meta: string): { tech: string; when: string } {
+  const parts = meta.split(" | ").map((p) => p.trim()).filter(Boolean);
+  if (!parts.length) return { tech: "", when: "" };
+  if (parts.length === 1) return YEAR.test(parts[0]) && !parts[0].includes(",") ? { tech: "", when: parts[0] } : { tech: dots(parts[0]), when: "" };
+  const [first, second, ...rest] = parts;
+  if (!YEAR.test(first) && YEAR.test(second)) return { tech: [dots(first), ...rest].join(" · "), when: second };
+  return YEAR.test(first) ? { tech: [second, ...rest].join(" · "), when: first } : { tech: parts.map(dots).join(" · "), when: "" };
+}
+const dots = (s: string) => splitTop(s).join(" · ");
+/** Rivi, jonka viimeinen kenttä on aika ('**Tutkinto** | VAMK | 2023 – 2027'): teksti vasemmalle, aika oikealle. */
+function splitWhen(text: string): { body: string; when: string } | null {
+  const i = text.lastIndexOf(" | ");
+  if (i < 0) return null;
+  const when = text.slice(i + 3).trim();
+  return YEAR.test(when) && when.length <= 32 ? { body: text.slice(0, i).replace(/ \| /g, " · "), when } : null;
+}
+const isSkills = (title: string) => /skills|osaaminen/i.test(title);
+
 /** PDF:n oletusnimi tulee sivun otsikosta: "Etunimi Sukunimi CV" näkyy seulontajärjestelmässä ja rekrytoijalle. */
 function printPdf(cv: Cv) {
   const prev = document.title;
@@ -106,7 +136,15 @@ function Paper({ cv, edit, toggle, onFit, ed }: { cv: Cv; edit: boolean; toggle:
             <h2>{s.title}</h2>
             {s.profile && (edit ? <Ed value={cv.summary.text} onChange={ed.summary} label="Profiiliteksti" cls="cv-summary" />
               : <p className="cv-summary">{cv.summary.text}</p>)}
-            {units.length > 0 && (units.every((u) => u.kind === "bullet") ? (
+            {!edit && isSkills(s.title) && units.length > 0 && units.every((u) => /^\*\*[^*]+\*\*/.test(u.text)) ? (
+              <div className="cv-skills">{units.map((u) => {
+                const m = u.text.match(/^\*\*([^*]+)\*\*\s*(.*)$/)!;
+                return <Fragment key={u.id}><b>{m[1].replace(/:$/, "")}</b><span>{dots(m[2])}</span></Fragment>;
+              })}</div>
+            ) : !edit && units.length > 0 && units.every((u) => splitWhen(u.text)) ? (
+              <div className="cv-rows">{units.map((u) => { const r = splitWhen(u.text)!;
+                return <div key={u.id} className="cv-row"><span>{rich(r.body, [])}</span><span className="cv-when">{r.when}</span></div>; })}</div>
+            ) : units.length > 0 && (units.every((u) => u.kind === "bullet") ? (
               <ul>{units.map((u) => <li key={u.id} className={u.included ? "" : "cv-off"}>{box(u.id, u.included, u.text)}{text(u)}</li>)}</ul>
             ) : units.map((u) => <p key={u.id} className={u.included ? "" : "cv-off"}>{box(u.id, u.included, u.text)}{text(u)}</p>))}
             {!s.profile && !s.entries.length && add(s.id)}
@@ -115,7 +153,8 @@ function Paper({ cv, edit, toggle, onFit, ed }: { cv: Cv; edit: boolean; toggle:
                 <div className="cv-entry-head">{box(e.id, e.included, e.title)}
                   {edit ? <><Ed value={e.title} onChange={(v) => ed.entry(e.id, "title", v)} label="Otsikko" cls="cv-h3" />
                             <Ed value={e.meta} onChange={(v) => ed.entry(e.id, "meta", v)} label="Tekniikat ja aika" cls="cv-meta" /></>
-                    : <><h3>{e.title}</h3>{e.meta && <span className="cv-meta">{e.meta}</span>}</>}</div>
+                    : <><h3>{e.title.replace(/ \| /g, " · ")}</h3>{splitMeta(e.meta).when && <span className="cv-when">{splitMeta(e.meta).when}</span>}</>}</div>
+                {!edit && splitMeta(e.meta).tech && <div className="cv-tech">{splitMeta(e.meta).tech}</div>}
                 {e.units.filter((u) => show(u.included) && (e.included || edit)).some((u) => u.kind === "bullet") ? (
                   <ul>{e.units.filter((u) => show(u.included)).map((u) => (
                     <li key={u.id} className={u.included ? "" : "cv-off"}>{box(u.id, u.included, u.text)}{text(u)}</li>))}</ul>

@@ -162,7 +162,7 @@ def test_cv_edit_saves_users_own_text_marked_as_edited(tmp_path):
 
 def test_finnish_base_is_measured_as_is_but_translation_gets_growth(monkeypatch):
     seen = []
-    monkeypatch.setattr(cvtailor, "fit_one_page", lambda *a: seen.append(a[-1]) or [])
+    monkeypatch.setattr(cvtailor, "fit_one_page", lambda *a, **k: seen.append(a[-1]) or [])
     plan = {"section_order": [], "drop": [], "focus_skills": [], "summary": "Opiskelija."}
     cvtailor.tailor(CV_MD, JOB, "", llm.FakeLLM([plan]), lang="fi", fi_md=CV_MD)
     cvtailor.tailor(CV_MD, JOB, "", llm.FakeLLM([plan, {}]), lang="fi")
@@ -260,3 +260,49 @@ def test_trim_skills_stops_when_page_fits():
     before = [u.text for u in _skill_rows(cv)]
     cvtailor.trim_skills(cv.sections, "Java developer", [], lambda: False, [])
     assert [u.text for u in _skill_rows(cv) if u.included] == before
+
+
+def test_skill_budget_trims_even_when_page_fits(monkeypatch):
+    monkeypatch.setattr(cvtailor, "SKILL_BUDGET", 8)
+    cv = cvtailor.parse(SKILLS_MD)
+    changes = []
+    cvtailor.budget_skills(cv.sections, "Java developer. VLAN knowledge is a plus.", [], changes)
+    text = " ".join(u.text for u in _skill_rows(cv) if u.included)
+    assert "Java" in text and "VLAN" in text                       # ilmoituksen taidot säilyvät
+    assert cvtailor.skill_count(cv.sections) < cvtailor.skill_count(cvtailor.parse(SKILLS_MD).sections)
+    assert changes and all("tiivistys" in c["text"] for c in changes)
+
+
+def test_skill_budget_needs_ad():
+    cv = cvtailor.parse(SKILLS_MD)
+    before = cvtailor.skill_count(cv.sections)
+    cvtailor.budget_skills(cv.sections, "", [], [])
+    assert cvtailor.skill_count(cv.sections) == before
+
+
+def test_trim_meta_keeps_ad_tech_and_date():
+    hit = cvtailor._hit_fn("We use React and PostgreSQL.", [])
+    meta = "Python, FastAPI, React, sqlite-vec, Ollama, TypeScript, Vite, NumPy, PostgreSQL | Autumn 2026"
+    new, gone = cvtailor.trim_meta(meta, hit, limit=4)
+    assert new == "Python, FastAPI, React, PostgreSQL | Autumn 2026"   # osumat mukana, järjestys ennallaan
+    assert set(gone) == {"sqlite-vec", "Ollama", "TypeScript", "Vite", "NumPy"}
+    assert cvtailor.trim_meta("Python, SQL | 2025", hit) == ("Python, SQL | 2025", [])
+    new, _ = cvtailor.trim_meta("A, B, C, React | Nov 2026 | github.com/x/y", hit, limit=2)
+    assert new == "A, React | Nov 2026 | github.com/x/y"              # aika ja linkki säilyvät
+
+
+def test_support_role_detection_and_work_first():
+    assert cvtailor.is_support_role("Asiakastuki- ja käyttöönottoasiantuntija")
+    assert cvtailor.is_support_role("Junior Support Specialist - Finance")
+    assert cvtailor.is_support_role("IT-tukihenkilö")
+    assert not cvtailor.is_support_role("Junior FullStack Engineer")
+    assert not cvtailor.is_support_role("Software Developer Trainee – automaatiot ja integraatiot")
+    cv = cvtailor.parse(CV_MD)
+    secs = [s for s in cv.sections]
+    titles = [s.title.lower() for s in secs]
+    if "projects" in titles and "work experience" in titles:
+        secs.insert(0, secs.pop(titles.index("projects")))
+        changes = []
+        cvtailor.work_first(secs, changes)
+        t = [s.title.lower() for s in secs]
+        assert t.index("work experience") < t.index("projects") and changes
