@@ -22,11 +22,13 @@ Hard rules:
   something the candidate lacks, do not add it. At most emphasise adjacent
   real experience honestly (e.g. Docker Compose for a Kubernetes ask, without
   claiming Kubernetes).
-- Do not infer either. No traits, soft skills, motivations, results,
-  responsibilities, scope or conclusions unless source_facts state them
-  ("fast learner", "led", "improved", "production", "demonstrating",
-  "vastasin" for team work). Rephrase only; never add meaning. Code
-  rejects such words when the source does not contain them.
+- Do not infer results, responsibilities, scope or conclusions unless
+  source_facts state them ("led", "improved", "production",
+  "demonstrating", "vastasin" for team work). Code rejects such words
+  when the source does not contain them. Modest soft traits and
+  motivation ("motivated", "reliable", "fast learner", "wants to learn")
+  are allowed in the summary as the applicant's own choice, but never a
+  skill level ("expert", "strong", "excellent").
 - A rewrite may only use what its own source line (or the same job/project)
   says. Never combine facts from different projects into one claim.
 - Job titles, employers, dates, education, languages, the skills list and

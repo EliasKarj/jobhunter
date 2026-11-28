@@ -94,9 +94,14 @@ def detect_stack(files: list[str], read) -> list[str]:
 
 # ------------------------------------------------------------ git
 
+# Windows: taustalla (pythonw, automaattinen käynnistys) jokainen git-kutsu avaisi oman konsoli-ikkunan, ja
+# skannaus ajaa gitiä kymmeniä kertoja per repo: ruutu täyttyy vilkkuvista cmd-ikkunoista ja koneen käyttö estyy.
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def _git(repo: Path, *args: str) -> str:
     r = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, encoding="utf-8",
-                       errors="replace", timeout=60)
+                       errors="replace", timeout=60, creationflags=NO_WINDOW)
     return r.stdout if r.returncode == 0 else ""
 
 
@@ -233,7 +238,8 @@ def load_settings(path: Path = SETTINGS) -> dict:
     default = {"own_emails": [], "aliases": {}, "ignore": [], "root": "", "llm": "default"}
     if path.exists():
         return {**default, **json.loads(path.read_text(encoding="utf-8"))}
-    git_email = subprocess.run(["git", "config", "--global", "user.email"], capture_output=True, text=True).stdout.strip()
+    git_email = subprocess.run(["git", "config", "--global", "user.email"], capture_output=True, text=True,
+                               creationflags=NO_WINDOW).stdout.strip()
     default["own_emails"] = [e for e in [git_email] if e]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(default, ensure_ascii=False, indent=2), encoding="utf-8")

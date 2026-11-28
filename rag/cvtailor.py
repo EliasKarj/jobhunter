@@ -140,9 +140,9 @@ Palauta:
   Kirjoita samalla äänellä kuin CV:n oma profiiliosio: se on hakijan itse kirjoittama. Aloita siitä, kuka hakija on
   ja mitä hän tekee (esim. "IT engineering student who..."), ja nosta 1-2 tähän paikkaan liittyvää konkreettista asiaa.
   Älä käytä sanaa hakija tai candidate. Kirjoita kokonaisia, kieliopillisesti oikeita virkkeitä.
-  Luonteenpiirteet ja se, mitä tausta on hakijalle antanut, VAIN CV:n omin sanoin: jos CV sanoo "on antanut
-  luotettavuutta ja paineensietokykyä", käytä juuri niitä piirteitä. Älä lisää uusia (tarkkuus, vastuullisuus,
-  ongelmanratkaisukyky) äläkä muuta väitettä toiseksi ("on opettanut", "has taught me")."""
+  Maltilliset luonteenpiirteet ja motivaatio ovat sallittuja (motivoitunut, luotettava, ahkera, nopea oppija,
+  haluaa oppia). Älä lupaa liikoja: ei osaamisen tasoa ("erinomainen", "asiantuntija", "vahva"), tuloksia,
+  johtamista tai vastuuta, jota CV ei kerro, äläkä muuta CV:n väitettä toiseksi ("on opettanut", "has taught me")."""
 
 PLAN_EXAMPLE_FI = "Tietotekniikan insinööriopiskelija, joka..."
 
@@ -266,6 +266,50 @@ def is_support_role(title: str) -> bool:
     """Tuki-, käyttöönotto- ja asiakaspalvelurooli ilmoituksen nimikkeestä."""
     return bool(_SUPPORT.search(title or ""))
 FI_GROWTH = 1.12         # suomennos on noin 10 % pidempi
+TARGET_FILL = 0.93       # PAGE_LINES vastaa noin 93 % täyttöä (varmuusmarginaali)
+CALIBRATION_MIN = 3      # näin monta mittausta ennen kuin arviota korjataan
+CALIBRATION_KEEP = 30
+
+
+def _calibration_path():
+    from .config import DATA
+    return DATA / "fit_calibration.json"
+
+
+def page_lines() -> float:
+    """Sivun rivibudjetti. Käyttöliittymä mittaa jokaisen uuden CV:n todellisen täytön (record_fill); kun mittauksia
+    on tarpeeksi, arvio korjataan niiden mediaanilla. Näin ulkoasun muutos (fontti, välit) ei riko yhden sivun rajaa.
+    Korjaus rajataan ±20 %:iin, jottei yksi outo mittaus heilauta arviota."""
+    import json
+    try:
+        samples = json.loads(_calibration_path().read_text(encoding="utf-8")).get("samples", [])
+    except (OSError, ValueError):
+        return PAGE_LINES
+    ratios = sorted(s["lines"] / s["fill"] for s in samples if s.get("fill", 0) > 0.3 and s.get("lines", 0) > 0)
+    if len(ratios) < CALIBRATION_MIN:
+        return PAGE_LINES
+    median = ratios[len(ratios) // 2] if len(ratios) % 2 else (ratios[len(ratios) // 2 - 1] + ratios[len(ratios) // 2]) / 2
+    return max(PAGE_LINES * 0.8, min(PAGE_LINES * 1.2, TARGET_FILL * median))
+
+
+def record_fill(cv: dict, fill: float) -> bool:
+    """Tallenna mittaus: koodin arvio (cv["fit_lines"]) ja käyttöliittymän mittaama täyttö. Sama CV kerran."""
+    import json
+    lines = cv.get("fit_lines")
+    if not lines or not (0.3 < fill < 2.0):
+        return False
+    path = _calibration_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {"samples": []}
+    sid = f"{cv.get('lang')}|{cv.get('created')}|{cv.get('job_title')}"
+    if any(s.get("id") == sid for s in data["samples"]):
+        return False
+    data["samples"] = (data["samples"] + [{"id": sid, "lines": round(float(lines), 2), "fill": round(float(fill), 4),
+                                            "at": dt.datetime.now().isoformat(timespec="seconds")}])[-CALIBRATION_KEEP:]
+    path.write_text(json.dumps(data, indent=1), encoding="utf-8")
+    return True
 
 
 def _lines(text: str, width: int = CHARS_PER_LINE) -> int:
@@ -493,6 +537,7 @@ def fit_one_page(cv: CV, sections: list[Section], summary: str, ad_text: str, sk
     taidot ja kielet säilyvät aina. Palauttaa muutokset."""
     growth = FI_GROWTH if lang == "fi" else 1.0
     size = lambda: estimate_lines(cv, sections, summary, growth)  # noqa: E731
+    limit = page_lines()
     changes: list[dict] = []
     projects = next((s for s in sections if _is(s.title, ("projects", "projektit"))), None)
     work = [e for s in sections if s is not projects for e in s.entries if e.included]
@@ -516,10 +561,10 @@ def fit_one_page(cv: CV, sections: list[Section], summary: str, ad_text: str, sk
         if gone:
             changes.append({"kind": "fit", "id": e.id, "text": f"Tekniikoista pois ({e.title}): {', '.join(gone)}"})
     budget_skills(sections, ad_text, skills, changes)
-    if size() <= PAGE_LINES:
+    if size() <= limit:
         return changes
     # sitten osaamisrivit, joilla ei ole yhtään ilmoitukseen osuvaa taitoa (ennen projektien rivejä)
-    too_long = lambda: size() > PAGE_LINES  # noqa: E731
+    too_long = lambda: size() > limit  # noqa: E731
     trim_skills(sections, ad_text, skills, too_long, changes, "rows")
     if not too_long():
         return changes
@@ -528,7 +573,7 @@ def fit_one_page(cv: CV, sections: list[Section], summary: str, ad_text: str, sk
     cand = [(e, u) for e in live for u in e.units if u.included] + [(e, u) for e in work for u in e.units if u.included]
     scores = _relevance([u.text for _, u in cand], ad_text, skills, embed)
     for (e, u), _s in sorted(zip(cand, scores), key=lambda x: x[1]):
-        if size() <= PAGE_LINES:
+        if size() <= limit:
             return changes
         if e in live and sum(x.included for x in e.units) <= 1:
             continue
@@ -536,7 +581,7 @@ def fit_one_page(cv: CV, sections: list[Section], summary: str, ad_text: str, sk
         changes.append({"kind": "fit", "id": u.id, "text": f"Pois (yksi sivu): {u.text[:70]}"})
     # projektien rivien jälkeen osumattomat kohdat osaamisriveiltä, ennen kokonaisten projektien poistoa
     trim_skills(sections, ad_text, skills, too_long, changes, "items")
-    while size() > PAGE_LINES and len(live) > MIN_PROJECTS:
+    while size() > limit and len(live) > MIN_PROJECTS:
         drop_project(min(live, key=lambda e: rel[e.id]))
     return changes
 
@@ -667,7 +712,9 @@ def to_dict(cv: CV, sections: list[Section], summary: dict, lang: str, tr: dict[
                         for e in s.entries],
         })
     header = [t(f"H{i}", h) for i, h in enumerate(cv.header)]
-    return {"name": cv.name, "header": header, "sections": out, "summary": summary, "lang": lang}
+    # koodin arvio korkeudesta: käyttöliittymä vertaa sitä mitattuun täyttöön (record_fill)
+    fit = estimate_lines(cv, sections, summary.get("text") or "", FI_GROWTH if tr else 1.0)
+    return {"name": cv.name, "header": header, "sections": out, "summary": summary, "lang": lang, "fit_lines": round(fit, 2)}
 
 
 # ------------------------------------------------------------ rivien uudelleenmuotoilu (paneeli)
@@ -848,6 +895,9 @@ def tailor_url(url: str, s=None, lang: str = "en") -> dict:
         raise LookupError(f"CV puuttuu: {s.cv_path}")
     st = service.store(s)
     job = find_job(st, url)
+    if not job.get("archived"):   # räätälöity ilmoitus säilyy luettavana, vaikka se poistuisi lähteestä
+        from .adarchive import save
+        save(job, origin="cv")
     emb = _embedder_factory(s)().embed_queries
     fp = fi_path(s.cv_path)
     fi_md = fp.read_text(encoding="utf-8") if lang == "fi" and fp.exists() else None

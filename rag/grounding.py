@@ -49,9 +49,13 @@ class Grounding:
 
 def find_job(store: Store, url: str) -> dict:
     r = store.db.execute("SELECT * FROM jobs WHERE url=?", (url,)).fetchone()
-    if not r:
-        raise LookupError("Ilmoitusta ei ole indeksissä. Päivitä indeksi: python -m rag ingest")
-    return dict(r)
+    if r:
+        return dict(r)
+    from .adarchive import as_job
+    job = as_job(url)   # poistunut ilmoitus: arkistoitu teksti
+    if not job:
+        raise LookupError("Ilmoitusta ei ole indeksissä eikä arkistossa. Päivitä indeksi: python -m rag ingest")
+    return job
 
 
 def build(store: Store, s: config.Settings, url: str, profile: list[ProfileChunk] | None = None) -> Grounding:

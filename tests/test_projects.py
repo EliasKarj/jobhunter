@@ -242,3 +242,18 @@ def test_new_proposals_notify_until_seen(env, tmp_path):
     res = run(env, fake)                              # vanha säilyttää löytöhetken, uusi on uusi
     assert next(p for p in res["proposals"] if p["repo"] == "budget-app")["found"] == first_found
     assert [n["repo"] for n in projects.summary(env[3], sp)["new"]] == ["chat-app"]
+
+
+def test_git_calls_never_open_console_windows(monkeypatch, tmp_path):
+    import subprocess
+    from rag import projects
+    seen = []
+
+    def fake_run(*a, **k):
+        seen.append(k.get("creationflags"))
+        return subprocess.CompletedProcess(a, 0, "", "")
+    monkeypatch.setattr(projects.subprocess, "run", fake_run)
+    projects._git(tmp_path, "log")
+    projects.load_settings(tmp_path / "projects.json")
+    assert seen == [projects.NO_WINDOW, projects.NO_WINDOW]
+    assert projects.NO_WINDOW == getattr(subprocess, "CREATE_NO_WINDOW", 0)

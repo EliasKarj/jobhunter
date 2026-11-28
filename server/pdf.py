@@ -76,7 +76,11 @@ def render_async(url: str, lang: str, out: Path, port: int | None = None) -> Non
     port = port or _port()
 
     def run():
+        import activity
         err = render(url, lang, out, port)
         if err:
             print(f"! CV:n PDF ({out.name}): {err}")
+            activity.log(f"CV:n PDF epäonnistui ({out.name}): {err}", "error")
+        else:
+            activity.log(f"CV:n PDF arkistoitu: {out.parent.parent.name} / {out.name}", "ok")
     threading.Thread(target=run, daemon=True, name="cv-pdf").start()

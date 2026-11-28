@@ -1,7 +1,7 @@
-"""FastAPI-backend: uudet generatiiviset rajapinnat + vanhat /api/*-rajapinnat sellaisinaan (webapp.api_get/api_post).
+"""FastAPI-backend: generatiiviset rajapinnat tässä, haku-, hakemus- ja asetusrajapinnat webapp.py:ssä
+(webapp.api_get/api_post, reititetään alla olevan /api/{rest}-reitin kautta).
 
   python webapp.py              # käynnistää tämän (uvicorn, http://127.0.0.1:8765)
-  python webapp.py --legacy     # vanha http.server ilman generatiivisia ominaisuuksia
 
 Vain paikallinen käyttö: Host-otsikon on oltava 127.0.0.1/localhost (DNS rebinding), ja muuttavat pyynnöt
 vaativat X-Requested-With: jobhunter -otsikon (muut sivustot eivät voi lähettää sitä ilman CORS-esitarkistusta).
@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response, StreamingResponse
 
 BASE = Path(__file__).resolve().parent.parent
 if str(BASE) not in sys.path:
@@ -395,6 +395,7 @@ async def cv_save(request: Request):
         from rag.cvtailor import check_user_line, recheck_summary, user_source
         s = config.load()
         cv = drafts.merge_cv_edit(stored, body.get("cv") or {})
+        cv.pop("fit_lines", None)   # käsin muokatun CV:n korkeus ei enää vastaa koodin arviota
         if cv["summary"].get("source") == "edited":
             cv["summary"]["flags"] = recheck_summary(cv["summary"]["text"], s, lang)
         src = user_source(s)
@@ -403,6 +404,20 @@ async def cv_save(request: Request):
         return drafts.save_cv(url, lang, cv)
     from starlette.concurrency import run_in_threadpool
     return await run_in_threadpool(_guard, run)
+
+
+@app.post("/api/cv/fill")
+async def cv_fill(request: Request):
+    """Käyttöliittymän mittaama sivun täyttö: kalibroi yhden sivun arvion (cvtailor.page_lines)."""
+    body = await request.json()
+    url, lang = str(body.get("url") or ""), "fi" if body.get("lang") == "fi" else "en"
+    cv = drafts.get_cv(url, lang)
+    try:
+        fill = float(body.get("fill"))
+    except (TypeError, ValueError):
+        return _err(400, "fill puuttuu", "bad_request")
+    from rag.cvtailor import record_fill
+    return {"recorded": bool(cv) and record_fill(cv, fill)}
 
 
 @app.get("/api/cv/base")
@@ -751,9 +766,9 @@ def tracking_info():
             "reminders": tracking.reminders(apps), "follow_up_days": tracking.FOLLOW_UP_DAYS}
 
 
-# ------------------------------------------------------------ vanhat rajapinnat
+# ------------------------------------------------------------ webapp.py:n rajapinnat (haku, hakemukset, asetukset)
 
-def _legacy_response(code: int, obj) -> Response:
+def _core_response(code: int, obj) -> Response:
     if isinstance(obj, webapp.Raw):
         headers = {"Content-Disposition": f'attachment; filename="{obj.filename}"'} if obj.filename else {}
         return Response(obj.body, status_code=code, media_type=obj.ctype, headers=headers)
@@ -761,37 +776,40 @@ def _legacy_response(code: int, obj) -> Response:
 
 
 @app.get("/api/{rest:path}")
-def legacy_get(rest: str, request: Request):
+def core_get(rest: str, request: Request):
     q: dict[str, list[str]] = {}
     for k, v in request.query_params.multi_items():
         q.setdefault(k, []).append(v)
-    return _legacy_response(*webapp.api_get("/api/" + rest, q))
+    return _core_response(*webapp.api_get("/api/" + rest, q))
 
 
 @app.post("/api/{rest:path}")
-async def legacy_post(rest: str, request: Request):
+async def core_post(rest: str, request: Request):
     raw = await request.body()
     from starlette.concurrency import run_in_threadpool
-    return _legacy_response(*(await run_in_threadpool(webapp.api_post, "/api/" + rest, raw)))
+    return _core_response(*(await run_in_threadpool(webapp.api_post, "/api/" + rest, raw)))
 
 
 # ------------------------------------------------------------ käyttöliittymä
 
-@app.get("/vanha")
-def legacy_ui():
-    """Vanha käyttöliittymä: osaamisprofiilin, hakuasetusten ja yritysseurannan muokkaus."""
-    return FileResponse(BASE / "static" / "index.html", headers={"Cache-Control": "no-store"})
+NOT_BUILT = """<!DOCTYPE html><html lang="fi"><meta charset="utf-8"><title>jobhunter</title>
+<body style="font:16px system-ui;max-width:640px;margin:60px auto;line-height:1.5">
+<h1>Käyttöliittymää ei ole käännetty</h1>
+<p>Rakenna se kerran (Node.js tarvitaan), ja lataa sivu uudelleen:</p>
+<pre style="background:#f3f4f6;padding:12px">cd frontend
+npm install
+npm run build</pre>
+<p><code>start_jobhunter.bat</code> tekee tämän automaattisesti, jos Node.js on asennettu.</p></body></html>"""
 
 
 @app.get("/{rest:path}")
 def spa(rest: str):
-    if DIST.exists():
-        f = (DIST / rest).resolve()
-        if rest and f.is_file() and DIST.resolve() in f.parents:
-            return FileResponse(f)
-        return FileResponse(DIST / "index.html", headers={"Cache-Control": "no-store"})
-    legacy = BASE / "static" / "index.html"   # uusi käyttöliittymä ei ole vielä käännetty
-    return FileResponse(legacy, headers={"Cache-Control": "no-store"})
+    if not (DIST / "index.html").exists():
+        return HTMLResponse(NOT_BUILT, status_code=503, headers={"Cache-Control": "no-store"})
+    f = (DIST / rest).resolve()
+    if rest and f.is_file() and DIST.resolve() in f.parents:
+        return FileResponse(f)
+    return FileResponse(DIST / "index.html", headers={"Cache-Control": "no-store"})
 
 
 def serve(port: int = 8765, every: float = 6) -> None:
@@ -800,4 +818,6 @@ def serve(port: int = 8765, every: float = 6) -> None:
     webapp.startup()
     threading.Thread(target=webapp.scheduler, args=(every,), daemon=True).start()
     print(f"Työnhaku käynnissä: http://127.0.0.1:{port}  (Ctrl+C lopettaa)")
+    import activity
+    activity.log(f"Jobhunter käynnistyi: http://127.0.0.1:{port} (haku {every:g} h välein)", "ok")
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")

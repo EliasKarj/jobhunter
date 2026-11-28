@@ -25,6 +25,26 @@ def _normalize(v: np.ndarray) -> np.ndarray:
     return v / n
 
 
+def _offline_if_cached(model: str) -> None:
+    """Jos malli on jo ladattu koneelle, Hugging Facea ei kysytä joka käynnistyksellä (hitaampi ja
+    "unauthenticated requests" -varoitus lokiin). Ensimmäinen lataus toimii normaalisti verkosta."""
+    import os
+    if os.environ.get("HF_HUB_OFFLINE"):
+        return
+    try:
+        from huggingface_hub import try_to_load_from_cache
+        hit = try_to_load_from_cache(model, "config.json")
+    except Exception:  # noqa: BLE001  (vanha huggingface_hub tai paikallinen polku)
+        return
+    if isinstance(hit, str):
+        os.environ["HF_HUB_OFFLINE"] = "1"
+        try:   # huggingface_hub lukee asetuksen tuontihetkellä: tuonti tapahtui jo yllä, joten asetetaan myös suoraan
+            from huggingface_hub import constants
+            constants.HF_HUB_OFFLINE = True
+        except Exception:  # noqa: BLE001
+            pass
+
+
 class LocalEmbedder:
     """sentence-transformers paikallisesti (CPU). Malli ladataan vasta ensimmäisellä käytöllä."""
 
@@ -36,6 +56,7 @@ class LocalEmbedder:
 
     def _load(self):
         if self._model is None:
+            _offline_if_cached(self.model_name)
             from sentence_transformers import SentenceTransformer
             print(f"  ladataan embedding-malli {self.model_name} ...", file=sys.stderr)
             self._model = SentenceTransformer(self.model_name, device="cpu")

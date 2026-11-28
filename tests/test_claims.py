@@ -5,7 +5,9 @@ SRC = "Web app that loads GPX files. Set up CI/CD with GitHub Actions. Third-yea
 
 
 def test_inferred_claims_flagged_only_when_source_lacks_them():
-    assert set(claims.unsupported_claims("Fast learner who led the team and improved performance.", SRC)) == {"led", "improv", "fast learner"}
+    # maltillinen luonteenpiirre ("fast learner") sallitaan hakijan linjauksen mukaan; johtaminen ja tulos eivät
+    assert set(claims.unsupported_claims("Fast learner who led the team and improved performance.", SRC)) == {"led", "improv"}
+    assert set(claims.unsupported_claims("Expert with excellent skills.", SRC)) == {"expert", "excellent"}   # liioittelu
     assert claims.unsupported_claims("Built apps, demonstrating a focus on data.", SRC) == ["demonstrat"]
     assert claims.unsupported_claims("Rakensin sovelluksen ja paransin sen nopeutta.", SRC) == ["paransi"]
     # lähde sanoo saman: sallittu
@@ -20,10 +22,11 @@ def test_rewrite_with_inferred_claim_rejected():
     assert not ct.check_rewrite("Web app that loads GPX files.", "Web app for loading GPX files.", ctx)
 
 
-def test_summary_with_inferred_trait_falls_back_to_original():
-    s = "Third-year IT student and fast learner with DevOps skills (Docker, Linux)."
-    flags = ct.check_summary(s, ct.parse(CV))
-    assert any("fast learner" in r for f in flags for r in f["reasons"])
+def test_summary_soft_trait_allowed_but_overstatement_falls_back():
+    ok = "Third-year IT student and fast learner with DevOps skills (Docker, Linux)."
+    assert not any("fast learner" in r for f in ct.check_summary(ok, ct.parse(CV)) for r in f["reasons"])
+    bad = "Third-year IT student with expert DevOps skills (Docker, Linux)."
+    assert any("expert" in r for f in ct.check_summary(bad, ct.parse(CV)) for r in f["reasons"])
 
 
 def test_novel_words_go_to_fact_checker():
@@ -48,3 +51,42 @@ def test_rewrite_with_cliche_is_rejected():
     from rag.cvtailor import check_rewrite
     orig = "Built a job search assistant with RAG."
     assert any("tekoälyn" in r for r in check_rewrite(orig, orig + " Leveraging RAG seamlessly.", orig))
+
+
+def test_modest_traits_allowed_overpromising_not():
+    from rag.claims import unsupported_claims
+    src = "Rakensin työnhakutyökalun Pythonilla."
+    assert unsupported_claims("Olen innokas pääsemään oppimaan Kubernetesia.", src) == []
+    assert unsupported_claims("Olen luotettava, ahkera ja nopea oppija.", src) == []
+    # osaamisen taso, kokemus ja tulokset liputetaan edelleen
+    assert set(unsupported_claims("Olen kokenut ja erinomainen Python-kehittäjä.", src)) == {"kokenut", "erinomai"}
+    assert unsupported_claims("Johdin tiimiä ja paransin suorituskykyä.", src)
+
+
+def test_voice_rule_in_every_prompt():
+    from rag import package
+    for lang in ("fi", "en"):
+        assert "PROFIILI" in package.VOICE[lang] or "PROFILE" in package.VOICE[lang]
+    assert "lämmin" in package.SYSTEM["fi"] and "warm" in package.SYSTEM["en"]
+
+
+def test_smartly_false_positives_are_not_flagged():
+    """Oikeasta Smartly-luonnoksesta (28.11.) löytyneet väärät liputukset."""
+    from rag.verify import check, tech_terms
+    from rag.claims import unsupported_claims
+    assert tech_terms("The question of how you notice a problem before users do got me hooked.") == []
+    assert unsupported_claims("I like the tasks in the posting, such as improving pipeline reliability.", "", motivation=True) == []
+    assert unsupported_claims("Teamwork suits me, and feedback helps me improve my work.", "") == []
+    assert unsupported_claims("I improved the pipeline speed.", "")            # oma tulosväite liputetaan yhä
+    prof = {"P1": "Netwatch: Docker Compose lab with webhook alerts. HotelReservationProgram: Jenkins pipeline."}
+    for s in ["The Vulcan team builds the tools other engineers use every day, and that interests me.",
+              "Devbox, Vault and Artifactory are new to me.", "That is why the program caught my attention.",
+              "I want to learn how a developer platform is run for a whole company."]:
+        c = check(s, prof, {"A1": "Devbox, Vault, Artifactory, developer platform"})[0]
+        assert c.status == "ok", (s, c.reasons)
+
+
+def test_tools_like_is_not_motivation():
+    from rag.verify import check
+    c = check("I know tools like Kubernetes.", {"P1": "Docker Compose"}, {"A1": "Kubernetes"})[0]
+    assert c.status == "flag"                       # "like" vertailuna ei tee lauseesta motivaatiolausetta

@@ -125,7 +125,9 @@ def keep_urls(extra: set[str] | None = None) -> set[str]:
     except (OSError, ValueError):
         pass
     from .label import load_labels
+    from .adarchive import user_urls
     urls |= set(load_labels())
+    urls |= user_urls()   # hakemukset, räätälöidyt CV:t ja luonnokset: ilmoitus ei saa kadota indeksistä
     return urls
 
 
@@ -147,14 +149,19 @@ def prune(store: Store, today: str, days: int, keep: set[str]) -> int:
 def update_index(s: config.Settings | None = None, rows: list[dict] | None = None, progress=None,
                  only_urls: set[str] | None = None, do_prune: bool = True) -> dict:
     """Koko putki yhdellä kutsulla (webapp ja CLI)."""
-    from .embed import get_embedder
+    from . import adarchive
+    from .scoring import _embedder_factory
     s = s or config.load()
     rows = load_rows() if rows is None else rows
     store = Store(s.db_path)
     try:
-        stats = ingest(rows, store, get_embedder(s), s, only_urls=only_urls, progress=progress)
+        # sama malli kuin pisteytyksellä: bge-m3 (~2 Gt) ladataan prosessiin vain kerran
+        stats = ingest(rows, store, _embedder_factory(s)(), s, only_urls=only_urls, progress=progress)
         if do_prune:
-            stats["pruned"] = prune(store, dt.date.today().isoformat(), s.prune_days, keep_urls())
+            keep = keep_urls()
+            stats["archived"] = adarchive.protect(store, keep)    # ensin arkistoon, sitten karsinta
+            stats["pruned"] = prune(store, dt.date.today().isoformat(), s.prune_days, keep)
+            stats["cache"] = adarchive.prune_cache(keep)
         return stats
     finally:
         store.close()

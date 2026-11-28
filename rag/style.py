@@ -24,6 +24,12 @@ CLICHES = {
         r"a diverse background", r"wide range of", r"complemented by", r"\bpossessing\b", r"valuable asset",
         r"make a (?:meaningful |significant )?impact", r"hit the ground running", r"go-getter", r"\bembark",
         # "I combine X with Y": geneerinen itsekuvaus (käyttäjän toive); "combine two tables" yms. tekninen käyttö sallitaan
+        # irrallinen arvo- tai luonnelause ilman tekoa ("Users matter to me too.", "I work well in a team.")
+        r"\b(?:\w+ )?matters? (?:a lot )?to me\b", r"\bI (?:really |truly )?care (?:about|deeply)\b",
+        r"\bI am a (?:team|people) person\b",
+        # kohteliaisuuslopetukset (hakijan linjaus: tekoälyklisee)
+        r"\b(?:I would|I'd) (?:be glad|be happy|welcome the (?:chance|opportunity)|love) to (?:tell|discuss|talk)",
+        r"\blook forward to hearing", r"\bthank you for (?:your time|considering)", r"\balmost by accident\b",
         r"\bI combine\b", r"\bcombin(?:e|es|ing) (?:hands-on |practical |strong |solid )?(?:[\w/-]+ )?"
         r"(?:skills|experience|knowledge|expertise|background)\b",
     ],
@@ -36,6 +42,9 @@ CLICHES = {
         r"laaja-alais", r"kattava osaaminen", r"olen varma, että", r"odotan innolla", r"täydellinen sopivuus",
         r"\bhuippuluok", r"\bsaumato", r"intensiiv", r"valmis ottamaan haasteen", r"uskon vahvasti",
         # "Yhdistän X:n Y:hyn": geneerinen itsekuvaus (käyttäjän toive); "yhdistää tauluja" yms. tekninen käyttö sallitaan
+        r"\bminulle (?:on )?tärke\w*",
+        r"\bkerron (?:mielelläni|mieluusti) lisää", r"\bkiitos ajastan", r"\bmelkein vahingossa\b",
+        r"\bodotan kuulevani", r"\bvälitän\b",
         r"\byhdistän\b", r"\byhdistä\w* (?:käytännön |vahvan |monipuolisen )?(?:[\w/-]+-)?(?:osaamis|taito|kokemu|taust)",
     ],
 }
@@ -112,6 +121,10 @@ def find(text: str, lang: str = "en") -> list[str]:
     for name in _discreet():             # nimet, joita hakija ei halua toistaa (profile.json: discreet_names)
         if re.search(r"(?<!\w)" + re.escape(name), text, re.I) and name not in out:
             out.append(name)
+    if lang == "en":   # suomen sanoja englanninkielisessä tekstissä ("Myös the weekly sponsor meetings…")
+        for m in re.finditer(r"\b(myös|sekä|että|mutta|joten|siksi|lisäksi|esimerkiksi|kuten)\b", text, re.I):
+            if f"suomea: {m.group(0)}" not in out:
+                out.append(f"suomea: {m.group(0)}")
     # sama virkkeen aloitus yhä uudelleen ("Olen... Olen... Olen...") kuulostaa koneelta
     starts = re.findall(r"(?:^|[.!?]\s+)(\w+)", text.strip())
     for w in ("Olen", "I", "Minulla"):

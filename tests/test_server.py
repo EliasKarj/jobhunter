@@ -182,3 +182,17 @@ def test_no_alias_when_original_still_listed_or_ambiguous():
     assert webapp.app_aliases(still, apps) == {}           # alkuperäinen yhä listalla: kaksi eri paikkaa
     two = [_row("https://d/2", "Poliisi", "Korkeakouluharjoittelija"), _row("https://d/3", "Poliisi", "Korkeakouluharjoittelija")]
     assert webapp.app_aliases(two, apps) == {}             # kaksi ehdokasta: ei arvata
+
+
+def test_spa_without_build_explains_how_to_build(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(srv, "DIST", tmp_path / "ei-kaannetty")
+    r = client.get("/")
+    assert r.status_code == 503 and "npm run build" in r.text
+    assert client.get("/vanha").status_code == 503              # vanhaa kayttoliittymaa ei enaa ole
+
+
+def test_spa_serves_built_ui(client, tmp_path, monkeypatch):
+    (tmp_path / "dist").mkdir()
+    (tmp_path / "dist" / "index.html").write_text("<div id=root></div>", encoding="utf-8")
+    monkeypatch.setattr(srv, "DIST", tmp_path / "dist")
+    assert "root" in client.get("/jobs").text

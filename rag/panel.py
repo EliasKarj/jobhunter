@@ -657,7 +657,12 @@ def _load_notes() -> dict[str, str]:
 
 
 def _work(run_id, url, lang, s, log: RunLog, cancel_ev: threading.Event, on_result) -> None:
-    emit = lambda typ, msg, data=None: log.emit(run_id, typ, msg, data)  # noqa: E731
+    import activity
+
+    def emit(typ, msg, data=None):
+        log.emit(run_id, typ, msg, data)
+        if typ in ("run_started", "run_finished", "run_failed", "run_cancelled"):   # vain alku ja loppu
+            activity.log("CV-paneeli: " + msg, {"run_finished": "ok", "run_failed": "error"}.get(typ, "info"))
     panel: Panel | None = None
     t0 = time.time()
     try:

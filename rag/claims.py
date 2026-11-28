@@ -39,6 +39,23 @@ CLAIM_STEMS = [
     "suostun", "i consent", "i agree to undergo", "willing to undergo", "kirjoilla", "enrolled throughout",
     "valmis muuttamaan", "willing to relocate",
 ]
+# Hakijan linjaus: maltilliset luonteenpiirteet ja motivaatio saavat olla tekstissä ilman erillistä näyttöä, kunhan
+# ne eivät lupaa liikoja. Ne eivät väitä osaamisen tasoa, tuloksia, vastuuta tai laajuutta, joten niitä ei hylätä.
+# Liioittelevat sanat (excellent, expert, erinomainen, vahva, kokenut...) ja kaikki muut luokat hylätään edelleen.
+# Kliseet ("highly motivated", "intohimo", "team player") tarkistetaan erikseen tyylitarkistuksessa.
+SOFT_TRAITS = {
+    "motivated", "enthusias", "eager", "dedicated", "hardworking", "hard-working", "self-starter", "fast learner",
+    "quick learner", "proactive", "reliable", "creative",
+    "motivoitun", "innokas", "innostun", "omistautu", "ahkera", "tunnollinen", "huolellinen", "oma-aloittei",
+    "nopea oppija", "nopeasti oppiva", "luotettav", "paineensieto", "luova",
+}
+MOTIVATION_STEMS = SOFT_TRAITS   # vanha nimi
+# Tulossanat motivaatiolauseessa kuvaavat ilmoituksen tehtävää tai toivetta ("I like the tasks, such as improving
+# pipeline reliability"), eivät hakijan saavutusta.
+RESULT_STEMS = {"improv", "increas", "reduc", "optimi", "boost", "accelerat", "achiev", "deliver", "impact", "success",
+                "paransin", "parantanut", "paransi", "nopeutin", "lisäsin", "vähensin", "pienensin", "optimoin",
+                "tehostin", "saavutin", "onnistu", "vaikutt"}
+_SELF_GROWTH = re.compile(r"\b(improv\w*|develop\w*|kehit\w*|paranta\w*)\s+(my|myself|minua|itseäni|osaamistani|taitojani)\b")
 # Fraasit, joista rekrytoija tunnistaa tekoälyn kirjoittaman tekstin. Ne eivät ole välttämättä vääriä väitteitä,
 # mutta tekevät tekstistä geneerisen; sallitaan vain, jos hakija on itse kirjoittanut saman lähteeseen.
 CLICHES = [
@@ -59,10 +76,13 @@ def _has_stem(stem: str, low: str) -> bool:
     return re.search(rf"(?<![a-zåäö]){re.escape(stem.rstrip())}", low) is not None
 
 
-def unsupported_claims(text: str, source: str) -> list[str]:
-    """Väitesanat, jotka ovat tekstissä mutta eivät lähteessä (sana tai vartalo)."""
+def unsupported_claims(text: str, source: str, motivation: bool = False) -> list[str]:
+    """Väitesanat, jotka ovat tekstissä mutta eivät lähteessä (sana tai vartalo). Maltilliset luonteenpiirteet
+    (SOFT_TRAITS) sallitaan aina; motivation säilyy yhteensopivuuden vuoksi."""
     low, src = text.lower(), source.lower()
-    hits = list(dict.fromkeys(s.strip() for s in CLAIM_STEMS if _has_stem(s, low) and not _has_stem(s, src)))
+    low = _SELF_GROWTH.sub(" ", low)   # "feedback helps me improve my work" on kehittymistä, ei tulos
+    stems = [s for s in CLAIM_STEMS if s not in SOFT_TRAITS and not (motivation and s in RESULT_STEMS)]
+    hits = list(dict.fromkeys(s.strip() for s in stems if _has_stem(s, low) and not _has_stem(s, src)))
     return [h for h in hits if not any(o != h and h.startswith(o) for o in hits)]   # paransin + paransi -> paransi
 
 

@@ -85,3 +85,21 @@ def test_term_guide_in_finnish_prompts():
     from rag import cvtailor, style
     assert "TERMIT" in style.STYLE["fi"] and "TERMIT" in cvtailor.TRANSLATE_SYSTEM
     assert "TERMIT" not in style.STYLE["en"]
+
+
+def test_standalone_value_sentences_and_finnish_in_english_are_flagged():
+    from rag.style import find
+    hits = find("Users matter to me too. I also work well in a team. Myös the weekly meetings were useful.", "en")
+    joined = " ".join(hits).lower()
+    assert "matter to me" in joined and "suomea: myös" in joined
+    assert "work well in" not in joined                    # hakijan toive: tiimilause on sallittu
+    assert not find("The tool matters for latency. I built Netwatch.", "en")
+    assert any("tärkeä" in h.lower() for h in find("Käyttäjät ovat minulle tärkeitä. Minulle on tärkeää oppia.", "fi"))
+
+
+def test_polite_closings_and_invented_origin_flagged():
+    from rag.style import find
+    assert find("I would be glad to tell more about Netwatch in an interview.", "en")
+    assert find("I got into DevOps almost by accident.", "en")
+    assert find("Kerron mielelläni lisää haastattelussa.", "fi")
+    assert not find("In the program I want to learn how Vault is run.", "en")

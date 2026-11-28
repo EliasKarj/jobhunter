@@ -21,7 +21,7 @@ interface Cv {
   summary: { text: string; source: "generated" | "original" | "edited"; flags: { text: string; reasons: string[] }[]; rejected?: string; style?: string[] };
   changes: { kind: string; text: string; id?: string; before?: string; after?: string; reason?: string }[];
   focus_skills: string[]; review_required: boolean; translation: Record<string, Tr>;
-  source: string; model: string; created: string; updated?: string; panel?: PanelInfo;
+  source: string; model: string; created: string; updated?: string; panel?: PanelInfo; fit_lines?: number;
 }
 
 /** **lihavointi** ja korostettavat taidot (vain esitys: teksti on CV:stä sellaisenaan). */
@@ -266,6 +266,15 @@ export default function CvView() {
   // ?edit=1 avaa suoraan muokkaustilaan (linkki suoraan muokkaukseen)
   useEffect(() => { setDraft(q.data ? structuredClone(q.data) : null); setEdit(params.get("edit") === "1"); }, [q.data]);  // eslint-disable-line
   const cv = draft;
+  // uuden CV:n mitattu täyttö palvelimelle kerran: korjaa yhden sivun arviota (cvtailor.page_lines)
+  const reported = useRef("");
+  useEffect(() => {
+    if (fill === null || edit || !q.data?.fit_lines) return;
+    const id = `${url}|${lang}|${q.data.created}`;
+    if (reported.current === id) return;
+    reported.current = id;
+    post("/api/cv/fill", { url, lang, fill }).catch(() => { /* kalibrointi ei ole välttämätön */ });
+  }, [fill, edit, q.data, url, lang]);
   useTitle(cv ? `CV: ${cv.job_title}` : "Räätälöity CV");
 
   const generate = async () => {

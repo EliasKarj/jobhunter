@@ -41,9 +41,11 @@ EHDOTTOMAT SÄÄNNÖT:
 - Älä lupaa tai vahvista mitään hakijan puolesta, ellei se ole PROFIILI-osiossa: suostumus turvallisuusselvitykseen
   tai testeihin, aloitusaika, saatavuus, opiskelijastatus harjoittelun aikana, matkustus- tai muuttovalmius.
   Jos ilmoitus kysyy tällaista, kirjoita sen kohdalle [Täytä itse].
-- Älä päättele hakijan luonnetta, oppimistapaa tai sitä, mitä jokin kokemus on "opettanut", ellei PROFIILI sano sitä.
+- Saat kuvata hakijaa maltillisilla luonteenpiirteillä ja motivaatiolla (motivoitunut, luotettava, ahkera, nopea
+  oppija, toimin hyvin tiimissä, haluan oppia), mieluiten esimerkin kanssa. Älä lupaa liikoja: ei osaamisen tasoa
+  ("erinomainen", "asiantuntija", "vahva osaaminen"), tuloksia, johtamista tai vastuuta, jota PROFIILI ei kerro.
 - Älä kirjoita palkkatoivetta.
-Tyyli: asiallinen, konkreettinen ja lyhyt. Saatekirje 180-280 sanaa, muut vastaukset 50-100 sanaa.
+Tyyli: lämmin, henkilökohtainen ja konkreettinen (ks. ÄÄNI JA INNOSTUS). Saatekirje 180-280 sanaa, muut vastaukset 50-100 sanaa.
 Kirjoita minä-muodossa. Allekirjoita saatekirje hakijan nimellä.
 Vastaukset: about_me = kuka olet ja mitä teet nyt. why_apply = mikä juuri tässä tehtävässä ja yrityksessä kiinnostaa.
 why_you = 1-2 konkreettista projektia, jotka liittyvät tehtävän vaatimuksiin. strengths = vahvuudet esimerkein.
@@ -59,9 +61,11 @@ ABSOLUTE RULES:
 - Never promise or confirm anything on the applicant's behalf unless the PROFILE says it: consent to security
   clearance or tests, start date, availability, student status during the internship, willingness to travel or
   relocate. If the posting asks for such a thing, write [Fill in yourself] in its place.
-- Do not infer the applicant's character, learning style or what an experience "taught" them unless the PROFILE says it.
+- You may describe the applicant with modest traits and motivation (motivated, reliable, hardworking, fast learner,
+  works well in a team, wants to learn), preferably with an example. Never overpromise: no skill level ("excellent",
+  "expert", "strong skills"), results, leadership or responsibility the PROFILE does not state.
 - Do not write a salary expectation.
-Style: professional, concrete, concise. Cover letter 180-280 words, other answers 50-100 words.
+Style: warm, personal and concrete (see VOICE AND ENTHUSIASM). Cover letter 180-280 words, other answers 50-100 words.
 Write in the first person. Sign the cover letter with the applicant's name.
 Answers: about_me = who you are and what you do now. why_apply = what interests you in this role and company.
 why_you = 1-2 concrete projects related to the role's requirements. strengths = strengths with examples.
@@ -127,7 +131,8 @@ def generate(g: Grounding, llm: LLM, lang: str, name: str, fi_cv: str = "") -> d
         user += ("\n\nILMOITUKSEN VAATIMUKSET, JOITA PROFIILISSA EI OLE (älä väitä hakijan osaavan näitä; voit sanoa "
                  "olevasi valmis opettelemaan): " + ", ".join(missing))
     from .styleprofile import prompt_block   # hakijan oma tyyli tyylinäytteistä ja hienovaraiset nimet
-    raw = llm.complete_json(SYSTEM[lang] + "\n\n" + STYLE[lang] + "\n\n" + FLOW[lang] + "\n\n" + prompt_block(lang, long=True),
+    raw = llm.complete_json(SYSTEM[lang] + "\n\n" + STYLE[lang] + "\n\n" + FLOW[lang] + "\n\n" + VOICE[lang] + "\n\n"
+                            + prompt_block(lang, long=True),
                             [{"role": "user", "content": user}], SCHEMA, max_tokens=16000)
     return {k: re.sub(r"\[(?:[AP]\d{1,2}(?:,\s*)?)+\]", "", str(raw.get(k) or "")).strip() for k in SCHEMA["required"]}
 
@@ -218,16 +223,82 @@ FLOW = {
 - Vary sentence openings and use linking words. Do not start consecutive sentences with the same structure.
 - Write the names and abbreviations correctly.""",
 }
+# Hakijan toive: tekstit eivät saa olla kuivia, vaan niiden pitää näyttää innostus ja oppimishalu. Adjektiivit
+# ("innokas", "motivoitunut") ovat rekrytoijalle täytettä, joten innostus näytetään teoilla, jotka ovat PROFIILISSA.
+VOICE = {
+    "fi": """ÄÄNI JA INNOSTUS (tärkeä, koskee saatekirjettä ja jokaista vastausta):
+- Tekstin pitää kuulostaa ihmiseltä, joka oikeasti haluaa tämän työn ja haluaa oppia uutta. Ei kuivaa faktaluetteloa.
+- Näytä innostus teoilla, älä adjektiiveilla: kerro vähintään yhdestä PROFIILIN asiasta, jonka hakija on tehnyt
+  omasta halustaan (oma projekti, sertifikaatti, hackathon), ja sido se siihen, mitä hän haluaa oppia juuri tässä
+  tehtävässä.
+- Kerro, mikä tässä tehtävässä tai yrityksessä kiinnostaa: tarkka asia ilmoituksesta, ei yleinen kehu.
+- Sano oppimishalu suoraan ja konkreettisesti: "haluan oppia, miten…", "minua kiinnostaa erityisesti…". Sido se
+  aina ilmoituksen asiaan.
+- Saat käyttää verbejä kiinnostaa, innostuin, haluan, toivon, odotan pääseväni. Älä käytä kliseitä ("olen
+  innostunut mahdollisuudesta", "intohimo", "erittäin motivoitunut", "innokas oppimaan").
+- Kiinnostuksen ilmaisu esittelyn lopussa: opinnot + omat projektit + tuorein konkreettinen asia PROFIILISTA.
+  Sävyesimerkki (älä kopioi, käytä tehtävään sopivaa aihetta): "DevOps on ollut iso osa opintojani, ja olen
+  jatkanut sitä omissa projekteissani, viimeksi Infotaulun pull request -esikatseluissa ja automaattitesteissä."
+- Älä kirjoita irrallisia arvolauseita ("Käyttäjät ovat minulle tärkeitä."). Ne kuulostavat oudoilta. Näytä sama
+  asia teolla: mitä tehtiin ja miksi. "Toimin hyvin tiimissä" on sallittu, kun heti perään tulee PROFIILIN
+  tiimiesimerkki (esim. tiimiprojekti tai hackathon).
+- Saatekirjeen rakenne:
+  1. Tervehdys ("Hei [yritys]-tiimi,") ja heti esittelykappale: kuka olet (opiskelu, valmistuminen), mitä teet
+     nyt, lyhyesti tausta, joka sopii tehtävään (esim. aiempi työ tai palvelus), ja kappaleen lopuksi omalla
+     äänelläsi, mikä sinut sai kiinnostumaan tällaisesta työstä. Ei erillistä lyhyttä koukkukappaletta ennen
+     esittelyä. Älä toista työnantajalle heidän omaa ilmoitustaan ("Tiiminne työ X:n, Y:n ja Z:n parissa…").
+  2. 1-2 projektia kunnolla ja niiden sidos tehtävään.
+  3. Mitä haluat tehtävässä oppia. Kirje päättyy siihen ja allekirjoitukseen: ei kohteliaisuuslopetusta
+     ("Kerron mielelläni lisää haastattelussa", "Kiitos ajastanne"), koska hakija pitää niitä tekoälykliseinä.
+- Älä keksi tarinaa siitä, miten hakija kiinnostui jostain ("melkein vahingossa", "kaikki alkoi kun…"), ellei
+  PROFIILI kerro sitä. Kiinnostuksen saa kertoa, mutta sen alkuperää ei saa keksiä.
+- Viittaa ilmoitukseen vasta, kun sidot siihen oman kokemuksesi, ja silloinkin lyhyesti, ei luettelona.
+- Saatekirjeessä kerro 1-2 projektista kunnolla (mitä, miksi ja mitä opit) äläkä luettele kaikkia projekteja.
+  Lukijan pitää muistaa yksi tarina, ei luetteloa.
+- Innostus ei oikeuta keksimään: tekojen pitää löytyä PROFIILISTA.""",
+    "en": """VOICE AND ENTHUSIASM (important, applies to the cover letter and every answer):
+- The text must sound like a person who genuinely wants this job and wants to learn. Not a dry list of facts.
+- Show enthusiasm through actions, not adjectives: mention at least one thing from the PROFILE the applicant did on
+  their own initiative (own project, certificate, hackathon) and tie it to what they want to learn in this role.
+- Say what specifically interests you in this role or company: a concrete detail from the posting, not praise.
+- State the wish to learn directly and concretely: "I want to learn how…", "what interests me most is…". Always tie
+  it to something in the posting.
+- Verbs like interests me, I got hooked on, I want to, I hope to are fine. Avoid cliches ("I am excited about the
+  opportunity", "passionate", "highly motivated", "eager to learn").
+- Stating the interest at the end of the introduction: studies + own projects + the most recent concrete thing from
+  the PROFILE. Tone example (do not copy, use a topic that fits the role): "DevOps has been a big part of my
+  studies, and I have kept building it into my own projects, most recently pull request previews and automated
+  tests in Infotaulu."
+- Never write standalone value sentences ("Users matter to me."). They sound odd. Show the same thing through an
+  action: what was done and why. "I work well in a team" is fine when a team example from the PROFILE follows
+  right after it (e.g. a team project or the hackathon).
+- Cover letter structure:
+  1. Greeting ("Dear [company] team,") and straight into an introduction paragraph: who you are (studies,
+     graduation), what you do now, briefly the background that fits the role (e.g. earlier work or service), and
+     to end the paragraph, in your own voice, what made you interested in this kind of work. No separate short
+     hook paragraph before the introduction. Never recite the employer's own posting back to them.
+  2. 1-2 projects told properly and tied to the role.
+  3. What you want to learn in the role. The letter ends there and with the signature: no polite closing line
+     ("I would be glad to tell more in an interview", "Thank you for your time"); the applicant considers them AI
+     cliches.
+- Never invent an origin story for an interest ("almost by accident", "it all started when…") unless the PROFILE
+  says it. Stating the interest is fine; inventing where it came from is not.
+- Refer to the posting only when tying your own experience to it, and then briefly, not as a list.
+- In the cover letter, tell about 1-2 projects properly (what, why and what you learned) instead of listing every
+  project. The reader should remember one story, not a list.
+- Write only in English: no Finnish words.
+- Enthusiasm never justifies inventing: the actions must be in the PROFILE.""",
+}
 LONG_RULE = {
     "fi": "Tämä kenttä on vapaamuotoinen hakemus, ei lyhyt vastaus: 180-280 sanaa, 3-4 kappaletta. (1) miksi haet "
           "juuri tähän tehtävään tähän organisaatioon, (2) mitä tuot mukanasi: 1-2 projektia tai kokemusta sidottuna "
-          "tehtävään, (3) mitä haluat tehtävässä oppia lisää, (4) lyhyt lopetus. Älä luettele puutteita (\"en ole "
+          "tehtävään, (3) mitä haluat tehtävässä oppia lisää. Ei kohteliaisuuslopetusta. Älä luettele puutteita (\"en ole "
           "tehnyt X enkä Y\"): jos ilmoituksen vaatimusta ei ole PROFIILI-osiossa, jätä se mainitsematta tai sano "
           "lyhyesti olevasi innokas oppimaan siitä lisää, mutta älä väitä osaavasi sitä. Ei tervehdystä eikä "
           "allekirjoitusta. Jos tieto puuttuu PROFIILI-osiosta, kirjoita sen kohdalle [Täytä itse].",
     "en": "This field is a free-form application, not a short answer: 180-280 words, 3-4 paragraphs. (1) why this "
           "role at this organisation, (2) what you bring: 1-2 projects or experiences tied to the role, (3) what "
-          "you want to learn more about in the role, (4) a short close. Do not list gaps (\"I have not done X or Y\"): "
+          "you want to learn more about in the role. No polite closing line. Do not list gaps (\"I have not done X or Y\"): "
           "if a requirement is not in the PROFILE, leave it out or say briefly you are eager to learn more about it, "
           "but never claim the skill. No greeting or signature. If information is missing from the PROFILE, write "
           "[Fill in yourself] in its place.",
@@ -349,7 +420,7 @@ def answer_question(g: Grounding, llm: LLM, question: str, lang: str, name: str,
     instr = application_instructions("\n".join(a["text"] for a in g.ad.values())) if applies else []
     one = applies and asks_for_one(instr, question)
     from .styleprofile import prompt_block   # hakijan oma tyyli tyylinäytteistä ja hienovaraiset nimet
-    system = (SYSTEM[lang] + "\n\n" + STYLE[lang] + "\n\n" + FLOW[lang] + "\n\n" + prompt_block(lang, long)
+    system = (SYSTEM[lang] + "\n\n" + STYLE[lang] + "\n\n" + FLOW[lang] + "\n\n" + VOICE[lang] + "\n\n" + prompt_block(lang, long)
               + "\n\n" + rule + ("\n\n" + _instructions_block(lang, instr, one) if instr or one else ""))
     msgs = [{"role": "user", "content": user}]
     raw = llm.complete_json(system, msgs, QUESTION_SCHEMA, max_tokens=8000 if long else 3000)

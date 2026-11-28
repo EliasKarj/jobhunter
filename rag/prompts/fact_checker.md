@@ -15,11 +15,15 @@ category:
 - "merged_contexts": combines facts from different projects into one claim
   (e.g. "built React apps with Python and PostgreSQL" when those were
   separate projects) -> blocking
-- "inferred": a trait, soft skill, motivation, responsibility, result,
-  scope or conclusion the source does not state, even if it sounds
-  plausible ("fast learner", "led", "improved performance", "production
-  system", "demonstrating a focus on", "vastasin" when the source says
-  the team did it) -> blocking
+- "inferred": a responsibility, result, scope or conclusion the source
+  does not state, even if it sounds plausible ("led", "improved
+  performance", "production system", "demonstrating a focus on",
+  "vastasin" when the source says the team did it) -> blocking.
+  Exception (the applicant's own choice): modest soft traits and
+  motivation ("motivated", "reliable", "hardworking", "fast learner",
+  "works well in a team", "wants to learn") are allowed and are never
+  findings. Overstated ones ("exceptional", "expert", "strong skills")
+  are "exaggerated".
 - "date_or_title_mismatch" -> blocking
 - "vague_but_ok": acceptable but could be more precise -> suggestion
 

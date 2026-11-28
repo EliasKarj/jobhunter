@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 from datadir import DATA
+import activity
 
 import argparse
 import datetime as dt
@@ -17,9 +18,7 @@ import sys
 import threading
 import time
 import urllib.error
-import urllib.parse
 import webbrowser
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import jobhunter as jh
@@ -27,14 +26,19 @@ from server import tracking
 
 BASE = Path(__file__).resolve().parent
 RES = DATA / "results"
-STATIC = BASE / "static"
 LATEST = RES / "latest.json"
 STATE = RES / "state.json"      # tallennettu / haettu / piilotettu
 SEEN = RES / "seen.json"        # milloin ilmoitus nähtiin ensimmäisen kerran
 
 lock = threading.Lock()
-status = {"running": False, "message": "", "error": None, "warning": None, "started": None}
+status = activity.Status(running=False, message="", error=None, warning=None, started=None)   # muutokset toimintalokiin
 CFG = {"demo": False, "port": 8765}
+
+
+def _fail(msg: str) -> None:
+    """Virhe sekä tekniseen lokiin (jobhunter.log) että toimintalokiin (monitor)."""
+    print(f"! {msg}", file=sys.stderr)
+    activity.log(msg, "error")
 
 
 def _read(path: Path, default):
@@ -111,7 +115,7 @@ def ranked(rows: list[dict]) -> list[dict]:
         from rag.scoring import apply_mode
         return attach_saved(apply_mode(rows))
     except Exception as e:  # noqa: BLE001
-        print(f"! semanttinen pisteytys ei käytössä: {e}", file=sys.stderr)
+        _fail(f"semanttinen pisteytys ei käytössä: {e}")
         return rows
 
 
@@ -125,7 +129,7 @@ def update_llm_scores() -> None:
         status["message"] = "Arvioidaan sopivuutta"
         llmscore.update(latest["rows"], progress=lambda d, n: status.update(message=f"Arvioidaan sopivuutta {d}/{n}"))
     except Exception as e:  # noqa: BLE001
-        print(f"! sopivuusarvio epäonnistui: {e}", file=sys.stderr)
+        _fail(f"sopivuusarvio epäonnistui: {e}")
         status["warning"] = f"Sopivuusarvio epäonnistui ({e}). Muut pisteet ovat ajan tasalla."
 
 
@@ -134,16 +138,18 @@ def update_projects() -> None:
     def run():
         try:
             from rag import projects
-            projects.scan(progress=lambda m: None)
+            activity.log("Projektiskanneri: käydään läpi omat git-repot (kerran viikossa)")
+            res = projects.scan(progress=lambda m: activity.log("Projektiskanneri:" + m) if m.strip() else None)
+            activity.log(f"Projektiskanneri valmis: {len((res or {}).get('proposals', []))} ehdotusta", "ok")
         except Exception as e:  # noqa: BLE001
-            print(f"! projektiskannaus epäonnistui: {e}", file=sys.stderr)
+            _fail(f"projektiskannaus epäonnistui: {e}")
     try:
         from rag import projects
         if CFG["demo"] or not projects.due():
             return
         threading.Thread(target=run, daemon=True, name="projects").start()
     except Exception as e:  # noqa: BLE001
-        print(f"! projektiskannaus epäonnistui: {e}", file=sys.stderr)
+        _fail(f"projektiskannaus epäonnistui: {e}")
 
 
 def update_semantic_index() -> None:
@@ -157,7 +163,7 @@ def update_semantic_index() -> None:
         status["message"] = "Päivitetään semanttista indeksiä"
         update_index(s, progress=lambda m: status.update(message="Semanttinen indeksi:" + m.split(":", 1)[-1]))
     except Exception as e:  # noqa: BLE001
-        print(f"! semanttisen indeksin päivitys epäonnistui: {e}", file=sys.stderr)
+        _fail(f"semanttisen indeksin päivitys epäonnistui: {e}")
         status["warning"] = f"Semanttisen indeksin päivitys epäonnistui ({e}). Pisteet laskettiin avainsanoilla."
 
 
@@ -174,7 +180,7 @@ def unindexed_count() -> int:
             have = {u for (u,) in db.execute("SELECT j.url FROM jobs j JOIN job_index i ON i.job_id = j.job_id")}
         return len(urls - have)
     except Exception as e:  # noqa: BLE001
-        print(f"! indeksin tarkistus epäonnistui: {e}", file=sys.stderr)
+        _fail(f"indeksin tarkistus epäonnistui: {e}")
         return 0
 
 
@@ -270,7 +276,7 @@ def refresh_gaps() -> None:
         if _gaps_cache["key"] != key:
             _gaps_cache.update(key=key, val=_compute_gaps())
     except Exception as e:  # noqa: BLE001
-        print(f"! puuteanalyysi epäonnistui: {e}", file=sys.stderr)
+        _fail(f"puuteanalyysi epäonnistui: {e}")
     finally:
         _gaps_busy.release()
 
@@ -462,7 +468,7 @@ def apply_fields(a: dict, fields: dict, initial: bool = False) -> None:
                 from server import archive
                 archive.mark_sent(a["url"], _read(DATA / "cvs.json", {}))
             except OSError as e:
-                print(f"! CV:n arkistointi epäonnistui: {e}", file=sys.stderr)
+                _fail(f"CV:n arkistointi epäonnistui: {e}")
     a["updated"] = _now()
 
 
@@ -1136,7 +1142,7 @@ def _body(raw: bytes, path: str) -> dict:
 
 
 def api_get(path: str, query: dict[str, list[str]]):
-    """Vanhat GET-rajapinnat. Palauttaa (status, dict | Raw). Käyttävät sekä http.server että FastAPI."""
+    """Vanhat GET-rajapinnat. Palauttaa (status, dict | Raw). server/app.py reitittää nämä."""
     if path == "/api/jobs":
         latest = _read(LATEST, {"updated": None, "rows": [], "demo": CFG["demo"]})
         # Listanäkymä ei tarvitse ilmoitustekstejä: ne haetaan ilmoitussivulle erikseen
@@ -1290,66 +1296,13 @@ def startup() -> None:
     try:
         backup_data()
     except OSError as e:
-        print(f"! varmuuskopio epäonnistui: {e}", file=sys.stderr)
+        _fail(f"varmuuskopio epäonnistui: {e}")
     try:
         rescore()  # uudet pisteytyssäännöt koskevat heti jo haettuja ilmoituksia, ei uutta hakua tarvita
     except Exception as e:  # noqa: BLE001
-        print(f"! uudelleenpisteytys epäonnistui: {e}", file=sys.stderr)
+        _fail(f"uudelleenpisteytys epäonnistui: {e}")
     threading.Thread(target=refresh_gaps, daemon=True).start()
     threading.Thread(target=resume_index, daemon=True, name="resume-index").start()
-
-
-class Handler(BaseHTTPRequestHandler):
-    """Vanha palvelin (python webapp.py --legacy). Uusi palvelin: server/app.py (FastAPI)."""
-    server_version = "jobhunter"
-
-    def log_message(self, *a):  # hiljainen loki
-        pass
-
-    # Vain paikallinen käyttö: hylkää vieraat Host-otsikot (DNS rebinding)
-    def _host_ok(self) -> bool:
-        host = (self.headers.get("Host") or "").lower()
-        return host in {f"127.0.0.1:{CFG['port']}", f"localhost:{CFG['port']}"}
-
-    def _send(self, code: int, body: bytes, ctype: str = "application/json; charset=utf-8",
-              filename: str | None = None) -> None:
-        self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        if filename:
-            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
-        self.send_header("Cache-Control", "no-store")
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.end_headers()
-        self.wfile.write(body)
-
-    def _reply(self, code: int, obj) -> None:
-        if isinstance(obj, Raw):
-            return self._send(code, obj.body, obj.ctype, obj.filename)
-        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
-
-    def do_GET(self) -> None:  # noqa: N802
-        if not self._host_ok():
-            return self._reply(403, {"error": "forbidden"})
-        parts = urllib.parse.urlsplit(self.path)
-        if parts.path in ("/", "/index.html"):
-            f = STATIC / "index.html"
-            if not f.exists():
-                return self._reply(500, {"error": "index.html puuttuu (static/index.html)"})
-            return self._send(200, f.read_bytes(), "text/html; charset=utf-8")
-        self._reply(*api_get(parts.path, urllib.parse.parse_qs(parts.query)))
-
-    def do_POST(self) -> None:  # noqa: N802
-        if not self._host_ok():
-            return self._reply(403, {"error": "forbidden"})
-        # Vaatii mukautetun otsikon: muut sivustot eivät voi lähettää tätä ilman CORS-esitarkistusta
-        if self.headers.get("X-Requested-With") != "jobhunter":
-            return self._reply(403, {"error": "forbidden"})
-        try:
-            n = min(int(self.headers.get("Content-Length", "0")), 300_000)
-        except ValueError:
-            n = 0
-        self._reply(*api_post(self.path.split("?")[0], self.rfile.read(n)))
 
 
 def main() -> None:
@@ -1358,29 +1311,20 @@ def main() -> None:
     ap.add_argument("--every", type=float, default=6, help="päivitysväli tunteina, 0 = vain käsin")
     ap.add_argument("--demo", action="store_true", help="käytä sample_jobs.json:ia")
     ap.add_argument("--no-browser", action="store_true")
-    ap.add_argument("--legacy", action="store_true", help="vanha http.server + static/index.html (ei chattia ym.)")
     a = ap.parse_args()
     CFG.update(demo=a.demo, port=a.port)
     if sys.stdout is None or sys.stderr is None:   # pythonw (taustakäynnistys) ei anna konsolia: kirjoita lokiin
-        log = open(DATA / "jobhunter.log", "a", encoding="utf-8", buffering=1)
+        logf = DATA / "jobhunter.log"
+        if logf.exists() and logf.stat().st_size > 5_000_000:   # yksi vanha loki säilyy, ei kasva rajatta
+            logf.replace(logf.with_suffix(".log.1"))
+        log = open(logf, "a", encoding="utf-8", buffering=1)
         sys.stdout = sys.stdout or log
         sys.stderr = sys.stderr or log
     url = f"http://127.0.0.1:{a.port}"
-    if not a.legacy:
-        from server.app import serve
-        if not a.no_browser:
-            threading.Timer(2.0, lambda: webbrowser.open(url)).start()
-        return serve(a.port, a.every)
-    startup()
-    threading.Thread(target=scheduler, args=(a.every,), daemon=True).start()
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
-    print(f"Työnhaku käynnissä: {url}  (Ctrl+C lopettaa)")
+    from server.app import serve
     if not a.no_browser:
-        threading.Timer(1.0, lambda: webbrowser.open(url)).start()
-    try:
-        srv.serve_forever()
-    except KeyboardInterrupt:
-        print("\nLopetetaan")
+        threading.Timer(2.0, lambda: webbrowser.open(url)).start()
+    serve(a.port, a.every)
 
 
 if __name__ == "__main__":

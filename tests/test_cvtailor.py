@@ -306,3 +306,21 @@ def test_support_role_detection_and_work_first():
         cvtailor.work_first(secs, changes)
         t = [s.title.lower() for s in secs]
         assert t.index("work experience") < t.index("projects") and changes
+
+
+def test_page_lines_calibrates_from_measured_fill(tmp_path, monkeypatch):
+    monkeypatch.setattr(cvtailor, "_calibration_path", lambda: tmp_path / "fit_calibration.json")
+    assert cvtailor.page_lines() == cvtailor.PAGE_LINES                       # ei mittauksia: oletus
+    for i, fill in enumerate([1.05, 1.08, 1.10]):                          # todellinen sivu oli arviota täydempi
+        cv = {"fit_lines": 64.0, "lang": "en", "created": f"t{i}", "job_title": "X"}
+        assert cvtailor.record_fill(cv, fill)
+        assert not cvtailor.record_fill(cv, fill)                           # sama CV vain kerran
+    lines = cvtailor.page_lines()
+    assert lines < cvtailor.PAGE_LINES and abs(lines - 0.93 * 64 / 1.08) < 0.01
+    assert not cvtailor.record_fill({"lang": "en", "created": "x"}, 0.9)     # muokattu CV: ei arviota
+
+
+def test_to_dict_reports_fit_estimate():
+    cv = cvtailor.parse(CV_MD)
+    d = cvtailor.to_dict(cv, cv.sections, {"text": "Profiili."}, "en")
+    assert d["fit_lines"] > 5

@@ -39,8 +39,15 @@ CONCEPTS = [
     (("johtami", "esimie", "tiiminveto", "team lead", "management"), ("johta", "esimie", "lead", "manag")),
     (("sulautet", "embedded"), ("sulautet", "embedded", "mikrokontrol", "arduino")),
 ]
-_MOTIVATION = re.compile(r"\b(kiinnostunut|kiinnostaa|innostunut|innostaa|valmis|haluan|haluaisin|odotan|toivon|motivoi|"
-                         r"interested|eager|excited|look forward|willing|keen|would love|happy to)\w*", re.I)
+_MOTIVATION = re.compile(r"\b(kiinnost|innost|valmis|haluan|haluaisin|odotan|toivon|motivoi|pidän|kiehto|koukutt|"
+                         r"uutta minulle|uusia minulle|uusi minulle|en ole vielä|"
+                         r"interest|eager|excited|look forward|willing|keen|would love|would like|happy to|want|hope|"
+                         r"i (?:really )?like|i'd like|enjoy|hooked|curious|caught my|appeal|new to me|not used .{0,30} yet)\w*", re.I)
+# Maltilliset luonnelauseet ("I also work well in a team", "Toimin hyvin tiimissä"): hakijan linjauksen mukaan sallittuja
+# ilman erillistä lähdettä, joten niistä ei tule "ei selvää lähdettä" -huomiota.
+_SOFT = re.compile(r"\b(work well|teamwork|team player|toimin hyvin|tiimityö|sopii minulle|suits me|on my own initiative|"
+                   r"omasta aloitteesta|motivated|reliable|hardworking|fast learner|motivoitun|luotettav|ahkera|"
+                   r"nopea oppija|huolellinen|oma-aloittei)\w*", re.I)
 _SKILL_CLAIM = re.compile(r"\b(osaan|osaamis|kokemus|kokemusta|käyttänyt|käytin|hallitsen|työskennel|perehtyn|toteutin|"
                           r"toteuttanut|rakensin|rakentanut|kehitin|kehittänyt|vastasin|vastannut|tehnyt|tein|"
                           r"experience|experienced|proficient|skilled|built|developed|worked|used)\w*", re.I)
@@ -143,13 +150,25 @@ def _present(term: str, text_low: str) -> bool:
     return False
 
 
+# Tekniikoiden nimet, jotka ovat myös tavallisia englannin sanoja ("got me hooked" -> Go, "monitoring reacted" ->
+# React, "in spring" -> Spring): osuma vain isolla alkukirjaimella, ja Go:lle vain kaksoispisteellinen taivutus.
+_WORDLIKE = {"Go", "Swift", "Rust", "Spring", "React", "Ruby", "Flask", "Express"}
+
+
+def _has_wordlike(t: str, sentence: str) -> bool:
+    if t == "Go":
+        return re.search(r"(?<![\w])Go(?![\w])|(?<![\w])Go:\w+", sentence) is not None
+    return re.search(rf"(?<![\w]){re.escape(t)}{_FI_TAIL}(?![a-zåäö])", sentence) is not None
+
+
 def tech_terms(sentence: str) -> list[str]:
     """Tekniikalta näyttävät termit: tunnettu sanasto + sisäiset isot kirjaimet / lyhenteet / symbolit.
     Pidempi termi syrjäyttää osansa (Azure DevOps -> ei erikseen Azure)."""
     low = sentence.lower()
     found: list[str] = []
     for t in sorted(TECH_TERMS, key=len, reverse=True):
-        if _has(t, low) and not any(t.lower() in f.lower() for f in found):
+        hit = _has_wordlike(t, sentence) if t in _WORDLIKE else _has(t, low)
+        if hit and not any(t.lower() in f.lower() for f in found):
             found.append(t)
     for tok in _TOKEN.findall(sentence):
         tok = tok.strip(".-/").split("-")[0]   # yhdyssana: DevOps-taidot -> DevOps
@@ -243,7 +262,8 @@ def check(text: str, profile: dict[str, str], ad: dict[str, str], allowed: str =
         if c.first_person:
             # luonteenpiirre, johtaminen, tulos, laajuus tai johtopäätös hakijasta vain, jos lähde sanoo sen itse
             from .claims import unsupported_claims
-            c.reasons += [f"väite \"{w}\" ei esiinny profiilissa" for w in unsupported_claims(text, prof_low + "\n" + allowed_low + "\n" + own)]
+            c.reasons += [f"väite \"{w}\" ei esiinny profiilissa" for w in unsupported_claims(text, prof_low + "\n" + allowed_low + "\n" + own,
+                                                                                         motivation=motivation)]
         from .claims import cliches   # saatekirje ja vastaukset: geneeriset tekoälyfraasit näkyviin tarkistettaviksi
         c.reasons += [f"kuulostaa tekoälyn tekstiltä: \"{w}\"" for w in cliches(text, prof_low + "\n" + own)]
         for n in _NUM.findall(text):
@@ -265,7 +285,8 @@ def check(text: str, profile: dict[str, str], ad: dict[str, str], allowed: str =
                 c.source = {"id": k, "type": "profile" if k.startswith("P") else "ad", "sim": round(float(row[j]), 3)}
                 pj = [x for x in cand if keys[x].startswith("P")]
                 best_p = max((row[x] for x in pj), default=-1)
-                if c.first_person and c.status == "ok" and c.kind == "fact" and best_p < SUPPORT_MIN:
+                if c.first_person and c.status == "ok" and c.kind == "fact" and best_p < SUPPORT_MIN \
+                        and not _SOFT.search(c.text):
                     c.status = "check"
                     c.reasons.append("profiilista ei löydy selvää lähdettä tälle väitteelle")
     return claims

@@ -113,12 +113,12 @@ python -m rag bench --models gemma3:12b,qwen2.5:latest
 cd frontend
 npm install
 npm run dev        # http://127.0.0.1:5173, /api ohjataan backendiin (8765)
-npm run build      # dist/, jonka FastAPI tarjoilee; ilman käännöstä näytetään vanha käyttöliittymä
+npm run build      # dist/, jonka FastAPI tarjoilee (start_jobhunter.bat kääntää sen itse, jos se puuttuu)
 ```
 
-`python webapp.py --legacy` käynnistää vanhan `http.server`-palvelimen ilman uusia ominaisuuksia. Vanha
-käyttöliittymä on vielä osoitteessa `/vanha`, mutta kaikki sen toiminnot ovat uudessa käyttöliittymässä:
-osaaminen, hakusanat, paikkakunnat ja pisteytyssanastot (Profiili), yritysseuranta (Yritykset) ja käsin lisätyt ilmoitukset (Ilmoitukset → Lisää käsin).
+Vanha käyttöliittymä (`static/index.html`, `/vanha`) ja `http.server`-palvelin (`--legacy`) on poistettu. Kaikki
+niiden toiminnot ovat uudessa käyttöliittymässä: osaaminen, hakusanat, paikkakunnat ja pisteytyssanastot (Profiili),
+yritysseuranta (Yritykset) ja käsin lisätyt ilmoitukset (Ilmoitukset → Lisää käsin).
 
 ## Valinnat ja perustelut (vaihe 2)
 
